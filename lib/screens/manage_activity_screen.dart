@@ -1,103 +1,94 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/app_provider_v2.dart';
-import '../models/activity_model.dart';
-import '../widgets/home_screen_colors.dart';
+import 'package:uuid/uuid.dart';
 
+import '../logic/target_material_ops.dart';
+import '../logic/today_planner.dart';
+import '../models/activity_model.dart';
+import '../l10n/konteks.dart';
+import '../providers/planner_provider.dart';
+import '../widgets/home_screen_colors.dart';
+import '../widgets/ui.dart';
+import 'tabungan_screen.dart';
+
+/// Aktivitas = sesuatu yang dikerjakan di game dan menghasilkan resource
+/// (stage event, Pneuma Analysis, dll). Urutan = prioritas kalau energi tidak cukup.
 class ManageActivityScreen extends StatelessWidget {
   const ManageActivityScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final prov = context.watch<AppProviderV2>();
-    final activities = List<Activity>.from(prov.state!.activities)
-      ..sort((a, b) => a.prioritas.compareTo(b.prioritas));
+    final tx = context.tx;
+    final prov = context.watch<PlannerProvider>();
+    final activities = List<Activity>.from(prov.state.activities)..sort((a, b) => a.prioritas.compareTo(b.prioritas));
 
     return Scaffold(
       backgroundColor: kBG,
       appBar: AppBar(
         backgroundColor: kBG3,
-        title: const Text('Manage Activity', style: TextStyle(color: kAccent, fontSize: 16)),
-        iconTheme: const IconThemeData(color: kAccent),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add, color: kAccent),
-            onPressed: () => _showEditDialog(context, null),
-          ),
-        ],
+        title: Text(tx.aktivitas, style: const TextStyle(color: kText, fontSize: 18)),
+        iconTheme: const IconThemeData(color: kText),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: kAccent,
+        foregroundColor: kBG,
+        onPressed: () => _pilihJenis(context),
+        icon: const Icon(Icons.add),
+        label: Text(tx.tambah),
       ),
       body: SafeArea(
         child: Column(
           children: [
-            Container(
-              width: double.infinity,
-              color: kBG2,
-              padding: const EdgeInsets.all(8),
-              child: const Text(
-                'Tahan & geser ikon ☰ untuk ubah urutan. Atau tap ikon edit untuk input angka prioritas manual.',
-                style: TextStyle(color: kSub, fontSize: 11),
+            if (prov.usulanKonversiAktivitas.isNotEmpty) const _BannerKonversi(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                tx.aktivitasPrioritasInfo,
+                style: const TextStyle(color: kSub, fontSize: 13),
               ),
             ),
             Expanded(
               child: ReorderableListView.builder(
-                padding: const EdgeInsets.all(8),
+                // Pegangan geser hanya ikon ☰ di kanan (tanpa ini muncul dua).
+                buildDefaultDragHandles: false,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
                 itemCount: activities.length,
-                onReorder: (oldIndex, newIndex) {
-                  context.read<AppProviderV2>().reorderActivityByDrag(oldIndex, newIndex);
-                },
+                onReorderItem: (o, n) => context.read<PlannerProvider>().urutkanActivity(o, n),
                 itemBuilder: (context, i) {
                   final a = activities[i];
-                  final hasilStr = a.hasil.map((h) {
-                    final res = prov.state!.getResourceById(h.resourceId);
-                    return '+${h.jumlahPerRound} ${res?.nama ?? "?"}';
+                  final hasil = a.hasil.map((h) {
+                    final r = prov.state.resourceById(h.resourceId);
+                    return '+${formatAngka(h.jumlahPerRound)} ${r?.nama ?? '?'}';
                   }).join(', ');
-
+                  final biaya = a.isGratis
+                      ? '${tx.gratisLabel}${a.maxRoundPerHari != null ? tx.xPerHari(a.maxRoundPerHari!) : ''}'
+                      : '${a.energiPerRound} ⚡/run${a.maxRoundPerHari != null ? tx.maksXPerHari(a.maxRoundPerHari!) : ''}';
                   return Card(
                     key: ValueKey(a.id),
                     color: kBG2,
-                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      leading: CircleAvatar(
-                        backgroundColor: kBG3,
-                        radius: 14,
-                        child: Text('${a.prioritas}', style: const TextStyle(color: kAccent, fontSize: 11)),
-                      ),
-                      title: Text(
-                        a.nama,
-                        style: const TextStyle(color: kText, fontSize: 13),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${a.isGratis ? "GRATIS" : "${a.energiPerRound}e"} → $hasilStr',
-                        style: const TextStyle(color: kSub, fontSize: 10),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      onTap: () => _showEditDialog(context, a),
+                      title: Text(a.nama, style: const TextStyle(color: kText, fontSize: 16)),
+                      subtitle: Text('$biaya\n$hasil', style: const TextStyle(color: kSub, fontSize: 13)),
+                      isThreeLine: true,
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.low_priority, color: kYellow, size: 18),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                            onPressed: () => _showPriorityDialog(context, a),
+                            icon: const Icon(Icons.delete_outline, color: kRed),
+                            onPressed: () {
+                              prov.hapusActivity(a.id);
+                              showUndoSnack(context, tx.snackDihapus(a.nama));
+                            },
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.edit, color: kAccent, size: 18),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                            onPressed: () => _showEditDialog(context, a),
+                          ReorderableDragStartListener(
+                            index: i,
+                            child: const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(Icons.drag_handle, color: kSub),
+                            ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.delete, color: kRed, size: 18),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                            onPressed: () => _confirmDelete(context, a.id, a.nama),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.drag_handle, color: kSub, size: 20),
                         ],
                       ),
                     ),
@@ -111,101 +102,125 @@ class ManageActivityScreen extends StatelessWidget {
     );
   }
 
-  void _showPriorityDialog(BuildContext context, Activity a) {
-    final cPrio = TextEditingController(text: a.prioritas.toString());
-    showDialog(
+  void _pilihJenis(BuildContext context) {
+    final tx = context.tx;
+    showModalBottomSheet<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: kBG2,
-        title: const Text('Ubah Prioritas', style: TextStyle(color: kYellow)),
-        content: TextField(
-          controller: cPrio,
-          keyboardType: TextInputType.number,
-          autofocus: true,
-          style: const TextStyle(color: kText),
-          decoration: const InputDecoration(labelText: 'Posisi urutan (1 = tertinggi)', labelStyle: TextStyle(color: kSub)),
+      backgroundColor: kBG2,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.inventory_2, color: kGreen),
+              title: Text(tx.tabunganMaterial, style: const TextStyle(color: kText, fontSize: 16)),
+              subtitle: Text(tx.tabunganMaterialSub,
+                  style: const TextStyle(color: kSub, fontSize: 13)),
+              onTap: () {
+                Navigator.pop(ctx);
+                bukaTambahTabungan(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.psychology, color: kAccent),
+              title: const Text('Pneuma Analysis', style: TextStyle(color: kText, fontSize: 16)),
+              subtitle: Text(tx.pneumaSub,
+                  style: const TextStyle(color: kSub, fontSize: 13)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _templatePneuma(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_note, color: kSub),
+              title: Text(tx.aktivitasCustom, style: const TextStyle(color: kText, fontSize: 16)),
+              subtitle: Text(tx.aktivitasCustomSub, style: const TextStyle(color: kSub, fontSize: 13)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showEditDialog(context, null);
+              },
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal', style: TextStyle(color: kSub))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: kYellow),
-            onPressed: () {
-              final newPrio = int.tryParse(cPrio.text);
-              if (newPrio != null) {
-                context.read<AppProviderV2>().setActivityPriority(a.id, newPrio);
-              }
-              Navigator.pop(context);
-            },
-            child: const Text('Simpan', style: TextStyle(color: kBG)),
-          ),
-        ],
       ),
+        ),
     );
   }
 
+  void _templatePneuma(BuildContext context) => bukaPneuma(context);
+
   void _showEditDialog(BuildContext context, Activity? existing) {
-    final prov = context.read<AppProviderV2>();
+    final tx = context.tx;
+    final prov = context.read<PlannerProvider>();
+    final resources = prov.state.resources;
     final cNama = TextEditingController(text: existing?.nama ?? '');
-    final cEnergi = TextEditingController(text: existing?.energiPerRound.toString() ?? '0');
-    final cMaxRound = TextEditingController(text: existing?.maxRoundPerHari?.toString() ?? '');
+    final cEnergi = TextEditingController(text: existing == null ? '' : '${existing.energiPerRound}');
+    final cMax = TextEditingController(text: existing?.maxRoundPerHari?.toString() ?? '');
+    final cHasil = {
+      for (final r in resources)
+        r.id: TextEditingController(
+          text: () {
+            for (final h in existing?.hasil ?? const <ActivityResult>[]) {
+              if (h.resourceId == r.id) return '${h.jumlahPerRound}';
+            }
+            return '';
+          }(),
+        ),
+    };
 
-    final Map<String, TextEditingController> hasilControllers = {};
-    for (final res in prov.state!.resources) {
-      final existingHasil = existing?.hasil.firstWhere(
-        (h) => h.resourceId == res.id,
-        orElse: () => ActivityResult(resourceId: res.id, jumlahPerRound: 0),
-      );
-      hasilControllers[res.id] = TextEditingController(text: (existingHasil?.jumlahPerRound ?? 0).toString());
-    }
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         backgroundColor: kBG2,
-        title: Text(existing == null ? 'Tambah Activity' : 'Edit Activity', style: const TextStyle(color: kAccent)),
+        title: Text(existing == null ? tx.tambahAktivitas : tx.ubahAktivitas, style: const TextStyle(color: kText)),
         content: SizedBox(
-          width: 350,
+          width: 360,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextField(
                   controller: cNama,
-                  style: const TextStyle(color: kText),
-                  decoration: const InputDecoration(labelText: 'Nama Activity', labelStyle: TextStyle(color: kSub)),
+                  style: const TextStyle(color: kText, fontSize: 16),
+                  decoration: InputDecoration(labelText: tx.namaContohStage),
                 ),
                 TextField(
                   controller: cEnergi,
                   keyboardType: TextInputType.number,
-                  style: const TextStyle(color: kText),
-                  decoration: const InputDecoration(labelText: 'Energi per round (0 = gratis)', labelStyle: TextStyle(color: kSub)),
+                  style: const TextStyle(color: kText, fontSize: 16),
+                  decoration: InputDecoration(labelText: tx.energiPerRunPanjang, helperText: tx.nolGratisPneuma),
                 ),
                 TextField(
-                  controller: cMaxRound,
+                  controller: cMax,
                   keyboardType: TextInputType.number,
-                  style: const TextStyle(color: kText),
-                  decoration: const InputDecoration(labelText: 'Max round/hari (kosong = unlimited)', labelStyle: TextStyle(color: kSub)),
+                  style: const TextStyle(color: kText, fontSize: 16),
+                  decoration: InputDecoration(labelText: tx.maksRunPerHari, helperText: tx.kosongkanTanpaBatas),
                 ),
-                const Divider(color: kSub),
-                const Align(alignment: Alignment.centerLeft, child: Text('Hasil per round:', style: TextStyle(color: kYellow, fontSize: 12))),
-                if (prov.state!.resources.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Text('Belum ada resource. Buat resource dulu.', style: TextStyle(color: kRed, fontSize: 11)),
-                  ),
-                for (final res in prov.state!.resources)
+                const SizedBox(height: 16),
+                Text(tx.hasilPerRun, style: const TextStyle(color: kAccent, fontSize: 14, fontWeight: FontWeight.w600)),
+                if (resources.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(tx.belumAdaEventTarget,
+                        style: const TextStyle(color: kRed, fontSize: 13)),
+                  ),
+                for (final r in resources)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
                     child: Row(
                       children: [
-                        Expanded(child: Text(res.nama, style: const TextStyle(color: kText, fontSize: 12))),
+                        Expanded(child: Text(r.nama, style: const TextStyle(color: kText, fontSize: 15))),
                         SizedBox(
-                          width: 70,
+                          width: 90,
                           child: TextField(
-                            controller: hasilControllers[res.id],
+                            controller: cHasil[r.id],
                             keyboardType: TextInputType.number,
-                            style: const TextStyle(color: kText, fontSize: 12),
-                            decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6)),
+                            style: const TextStyle(color: kText, fontSize: 15),
+                            decoration: const InputDecoration(isDense: true, hintText: '0'),
                           ),
                         ),
                       ],
@@ -216,52 +231,183 @@ class ManageActivityScreen extends StatelessWidget {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal', style: TextStyle(color: kSub))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: kAccent),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tx.batal, style: const TextStyle(color: kSub))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kAccent, foregroundColor: kBG),
             onPressed: () {
-              final namaVal = cNama.text.trim();
-              if (namaVal.isEmpty) return;
-              final energiVal = int.tryParse(cEnergi.text) ?? 0;
-              final maxRoundVal = cMaxRound.text.trim().isEmpty ? null : int.tryParse(cMaxRound.text);
-
-              final hasilList = <ActivityResult>[];
-              hasilControllers.forEach((resId, ctrl) {
-                final jumlah = int.tryParse(ctrl.text) ?? 0;
-                if (jumlah > 0) hasilList.add(ActivityResult(resourceId: resId, jumlahPerRound: jumlah));
+              final nama = cNama.text.trim();
+              if (nama.isEmpty) return;
+              final hasil = <ActivityResult>[];
+              cHasil.forEach((id, c) {
+                final n = int.tryParse(c.text.trim()) ?? 0;
+                if (n > 0) hasil.add(ActivityResult(resourceId: id, jumlahPerRound: n));
               });
-
-              if (existing == null) {
-                final newPriority = prov.state!.activities.length + 1;
-                prov.addActivity(namaVal, energiVal, hasilList, newPriority, maxRound: maxRoundVal);
-              } else {
-                prov.updateActivity(existing.id, nama: namaVal, energiPerRound: energiVal, hasil: hasilList, maxRound: maxRoundVal);
-              }
-              Navigator.pop(context);
+              final a = Activity(
+                id: existing?.id ?? const Uuid().v4(),
+                nama: nama,
+                energiPerRound: int.tryParse(cEnergi.text.trim()) ?? 0,
+                hasil: hasil,
+                prioritas: existing?.prioritas ?? 0,
+                maxRoundPerHari: int.tryParse(cMax.text.trim()),
+              );
+              prov.simpanActivity(a);
+              Navigator.pop(ctx);
+              showUndoSnack(context, existing == null ? tx.snackDitambahkan(a.nama) : tx.snackDisimpan(a.nama));
             },
-            child: const Text('Simpan', style: TextStyle(color: kBG)),
+            child: Text(tx.simpan),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Banner: ubah aktivitas lama ke versi standar ────────────────────────────
+
+class _BannerKonversi extends StatelessWidget {
+  const _BannerKonversi();
+
+  @override
+  Widget build(BuildContext context) {
+    final tx = context.tx;
+    final prov = context.watch<PlannerProvider>();
+    final usulan = prov.usulanKonversiAktivitas;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+      decoration: BoxDecoration(
+        color: kGreen.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kGreen.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tx.nAktivitasStandar(usulan.length),
+              style: const TextStyle(color: kText, fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+            tx.konversiPenjelasan,
+            style: const TextStyle(color: kText, fontSize: 13),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => _daftar(context),
+              child: Text(tx.lihatUbah),
+            ),
           ),
         ],
       ),
     );
   }
 
-  void _confirmDelete(BuildContext context, String id, String nama) {
-    showDialog(
+  void _daftar(BuildContext context) {
+    final tx = context.tx;
+    showModalBottomSheet<void>(
       context: context,
-      builder: (_) => AlertDialog(
+      backgroundColor: kBG2,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => Consumer<PlannerProvider>(
+        builder: (ctx, prov, _) {
+          final usulan = prov.usulanKonversiAktivitas;
+          return SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+              children: [
+                if (usulan.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(tx.semuaSudahDiubah, textAlign: TextAlign.center, style: const TextStyle(color: kText, fontSize: 16)),
+                  ),
+                for (final u in usulan)
+                  ListTile(
+                    leading: u.pneuma
+                        ? IkonWeb(url: prov.urlIkonItem(namaThoughtsEntirety), nama: 'Pneuma', ukuran: 36, bulat: false)
+                        : IkonWeb(url: prov.urlIkonItem(u.material!), nama: u.material!, ukuran: 36, bulat: false),
+                    title: Text(u.aktivitas.nama, style: const TextStyle(color: kText, fontSize: 15)),
+                    subtitle: Text(
+                      u.pneuma
+                          ? tx.namaResmiPneuma
+                          : '→ ${u.stage!.nama} · ${u.material}${u.dipakaiKarakter ? tx.materialJugaKarakter : ''}',
+                      style: TextStyle(color: u.dipakaiKarakter ? kYellow : kSub, fontSize: 13),
+                    ),
+                    trailing: const Icon(Icons.chevron_right, color: kSub),
+                    onTap: () => u.pneuma ? _pneuma(ctx) : _konversi(ctx, u),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _pneuma(BuildContext context) {
+    context.read<PlannerProvider>().ubahPneumaKeNamaResmi();
+    showUndoSnack(context, context.tx.snackNamaPneuma);
+  }
+
+  void _konversi(BuildContext context, UsulanKonversi u) {
+    final tx = context.tx;
+    final prov = context.read<PlannerProvider>();
+    final stokBersama = prov.state.chars.getMaterialTarget(u.material!)?.stok ?? 0;
+    final stokLama = u.resourceLama?.stok ?? 0;
+    final karakter = prov.state.chars.getMaterialTarget(u.material!)?.target ?? 0;
+    final cJumlah = TextEditingController(
+        text: '${u.dipakaiKarakter ? 0 : (u.resourceLama?.target ?? 0)}');
+    final cStok = TextEditingController(text: '${stokBersama > stokLama ? stokBersama : stokLama}');
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
         backgroundColor: kBG2,
-        title: const Text('Hapus Activity?', style: TextStyle(color: kRed)),
-        content: Text('Hapus "$nama"?', style: const TextStyle(color: kText)),
+        title: Text(u.aktivitas.nama, style: const TextStyle(color: kText)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tx.digantiTabungan(u.material!, u.stage!.nama, u.stage!.energi, u.stage!.dropPerRun[u.material]!.toStringAsFixed(0)),
+                style: const TextStyle(color: kText, fontSize: 14),
+              ),
+              if (u.dipakaiKarakter)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    tx.karakterSudahMengejar(formatAngka(karakter), u.material!),
+                    style: const TextStyle(color: kYellow, fontSize: 13),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: cJumlah,
+                keyboardType: TextInputType.number,
+                style: const TextStyle(color: kText, fontSize: 18),
+                decoration: InputDecoration(labelText: tx.tabunganDiAtas),
+              ),
+              TextField(
+                controller: cStok,
+                keyboardType: TextInputType.number,
+                style: const TextStyle(color: kText, fontSize: 18),
+                decoration: InputDecoration(labelText: tx.stokDiGame),
+              ),
+            ],
+          ),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal', style: TextStyle(color: kSub))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: kRed),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tx.batal, style: const TextStyle(color: kSub))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kGreen, foregroundColor: kBG),
             onPressed: () {
-              context.read<AppProviderV2>().deleteActivity(id);
-              Navigator.pop(context);
+              prov.konversiAktivitas(u,
+                  jumlah: int.tryParse(cJumlah.text.trim()) ?? 0, stok: int.tryParse(cStok.text.trim()));
+              Navigator.pop(ctx);
+              showUndoSnack(context, '${u.aktivitas.nama} → ${u.stage!.nama}');
             },
-            child: const Text('Hapus'),
+            child: Text(tx.ubah),
           ),
         ],
       ),

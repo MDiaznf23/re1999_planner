@@ -16,3 +16,11 @@ int hitungSisaHari(String tanggalAkhirStr, int resetHour) {
 }
 
 String formatGameDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+/// Jam reset harian Reverse: 1999 Global = 05:00 UTC-5 (10:00 UTC),
+/// dikonversi ke zona waktu HP. Contoh: WIB 17, WITA 18, WIT 19.
+int jamResetDefault([DateTime? sekarang]) {
+  final offsetMenit = (sekarang ?? DateTime.now()).timeZoneOffset.inMinutes;
+  final jam = ((10 * 60 + offsetMenit) / 60).round();
+  return ((jam % 24) + 24) % 24;
+}

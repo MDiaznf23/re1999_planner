@@ -115,6 +115,21 @@ ParsedCharacterData parseCharacterJson(Map<String, dynamic> json, int startPrior
     for (final mt in materialTargetMap.values) mt.nama: mt.target,
   };
   plan.materialTargetContrib = materialTargetContrib;
+
+  // Untuk "Hitung ulang" & layar Stok item
+  final goal = json['goal'];
+  if (goal is Map && goal['Id'] != null) {
+    plan.masukan = {
+      'goal': Map<String, dynamic>.from(goal),
+      'frequency_selected': List<dynamic>.from(json['frequency_selected'] as List? ?? const []),
+    };
+  }
+  final butuh = Map<String, dynamic>.from(json['total_material_needed'] as Map? ?? {});
+  plan.kebutuhan = {for (final e in butuh.entries) if (e.value is num) e.key: (e.value as num).round()};
+  plan.daftarItem = {
+    ...butuh.keys,
+    ...Map<String, dynamic>.from(json['crafting'] as Map? ?? {}).keys,
+  }.toList();
   plan.dailyDust = dailyDust;
   plan.dailySharpodonty = dailySharpodonty;
 

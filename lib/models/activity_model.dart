@@ -23,6 +23,9 @@ class Activity {
   int prioritas;
   int? maxRoundPerHari; // null = unlimited (dibatasi energi/target saja)
 
+  /// Id event pemilik aktivitas ini (lihat Resource.grup). null = bukan event.
+  String? grup;
+
   Activity({
     required this.id,
     required this.nama,
@@ -30,6 +33,7 @@ class Activity {
     required this.hasil,
     required this.prioritas,
     this.maxRoundPerHari,
+    this.grup,
   });
 
   factory Activity.fromJson(Map<String, dynamic> j) => Activity(
@@ -39,6 +43,7 @@ class Activity {
     hasil: (j['hasil'] as List).map((h) => ActivityResult.fromJson(h)).toList(),
     prioritas: j['prioritas'] ?? 99,
     maxRoundPerHari: j['max_round_per_hari'],
+    grup: j['grup'],
   );
 
   Map<String, dynamic> toJson() => {
@@ -48,6 +53,7 @@ class Activity {
     'hasil': hasil.map((h) => h.toJson()).toList(),
     'prioritas': prioritas,
     'max_round_per_hari': maxRoundPerHari,
+    'grup': grup,
   };
 
   bool get isGratis => energiPerRound == 0;
